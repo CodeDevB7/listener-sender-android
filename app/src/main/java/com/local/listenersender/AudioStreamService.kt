@@ -35,11 +35,12 @@ class AudioStreamService : Service() {
         const val EXTRA_RESULT_DATA = "extra_result_data"
         const val EXTRA_IP = "extra_ip"
         const val EXTRA_PORT = "extra_port"
+        const val EXTRA_COMPRESSED = "extra_compressed"
 
         private const val CHANNEL_ID = "listener_sender_channel"
         private const val NOTIF_ID = 1001
         private const val SAMPLE_RATE = 48000
-        private const val CHUNK_BYTES = 4096 // 1024 stereo Int16 frames (~21.3 ms)
+        private const val CHUNK_BYTES = 4096
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -66,6 +67,7 @@ class AudioStreamService : Service() {
             ACTION_START -> {
                 val ip = intent.getStringExtra(EXTRA_IP)?.trim().orEmpty()
                 val port = intent.getIntExtra(EXTRA_PORT, 50005)
+                val compressed = intent.getBooleanExtra(EXTRA_COMPRESSED, true)
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
                 val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -81,7 +83,7 @@ class AudioStreamService : Service() {
                 }
 
                 startForegroundWithNotification("Menghubungkan ke $ip:$port...")
-                startStreaming(ip, port, resultCode, resultData)
+                startStreaming(ip, port, compressed, resultCode, resultData)
             }
         }
         return START_NOT_STICKY
@@ -138,7 +140,7 @@ class AudioStreamService : Service() {
             .build()
     }
 
-    private fun startStreaming(ip: String, port: Int, resultCode: Int, resultData: Intent) {
+    private fun startStreaming(ip: String, port: Int, compressed: Boolean, resultCode: Int, resultData: Intent) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -186,10 +188,12 @@ class AudioStreamService : Service() {
 
         audioRecord = recorder
         running = true
-        StreamState.update(true, "Menghubungkan ke $ip:$port...")
+        val modeLabel = if (compressed) "ADPCM 4:1" else "PCM Lossless"
+        StreamState.update(true, "Menghubungkan ke $ip ($modeLabel)...")
 
         streamThread = Thread {
             val buffer = ByteArray(CHUNK_BYTES)
+            val encoder = StereoIMAAdpcmEncoder()
             recorder.startRecording()
 
             while (running) {
@@ -200,16 +204,26 @@ class AudioStreamService : Service() {
                     socket.connect(InetSocketAddress(ip, port), 5000)
                     val out = socket.getOutputStream()
 
-                    StreamState.update(true, "Streaming ke $ip:$port")
+                    encoder.reset()
+                    out.write(if (compressed) "ADP1".toByteArray() else "PCM1".toByteArray())
+                    out.flush()
+
+                    StreamState.update(true, "Streaming ($modeLabel) ke $ip")
                     updateNotification("Terhubung ke iPad ($ip)")
 
                     while (running) {
                         val bytesRead = recorder.read(buffer, 0, buffer.size)
-                        if (bytesRead > 0) {
-                            out.write(buffer, 0, bytesRead)
+                        if (bytesRead >= 4) {
+                            val aligned = bytesRead - (bytesRead % 4)
+                            if (compressed) {
+                                val encoded = encoder.encode(buffer, aligned)
+                                out.write(encoded)
+                            } else {
+                                out.write(buffer, 0, aligned)
+                            }
                         }
                     }
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     if (running) {
                         StreamState.update(true, "Menyambung ulang ke $ip...")
                         updateNotification("Menyambung ulang ke $ip...")
@@ -237,21 +251,14 @@ class AudioStreamService : Service() {
         streamThread?.interrupt()
         streamThread = null
 
-        try {
-            audioRecord?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            audioRecord?.release()
-        } catch (_: Exception) {
-        }
+        try { audioRecord?.stop() } catch (_: Exception) {}
+        try { audioRecord?.release() } catch (_: Exception) {}
         audioRecord = null
 
         try {
             mediaProjection?.unregisterCallback(projectionCallback)
             mediaProjection?.stop()
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         mediaProjection = null
 
         StreamState.update(false, "Siap mengirim audio")
@@ -260,9 +267,7 @@ class AudioStreamService : Service() {
     }
 
     override fun onDestroy() {
-        if (running) {
-            stopStreaming()
-        }
+        if (running) stopStreaming()
         super.onDestroy()
     }
 }
