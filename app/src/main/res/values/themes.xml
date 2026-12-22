@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ListenerSender" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#00D2FF</item>
+        <item name="colorPrimaryVariant">#0099CC</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorSecondary">#22C55E</item>
+        <item name="android:statusBarColor">#0F121C</item>
+        <item name="android:navigationBarColor">#0A0C12</item>
+        <item name="android:windowBackground">#0A0C12</item>
+    </style>
+</resources>
