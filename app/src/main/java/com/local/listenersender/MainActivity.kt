@@ -13,6 +13,7 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -34,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etIpAddress: EditText
     private lateinit var etPort: EditText
     private lateinit var swCompressed: Switch
+    private lateinit var swAutoMuteLocal: Switch
     private lateinit var btnToggleStream: Button
     private lateinit var llDiscoveredDevices: LinearLayout
     private lateinit var tvNoDevices: TextView
@@ -72,13 +74,15 @@ class MainActivity : AppCompatActivity() {
             val ip = etIpAddress.text.toString().trim()
             val port = etPort.text.toString().trim().toIntOrNull() ?: 50005
             val compressed = swCompressed.isChecked
-            saveConfig(ip, port, compressed)
+            val autoMute = swAutoMuteLocal.isChecked
+            saveConfig(ip, port, compressed, autoMute)
 
             val serviceIntent = Intent(this, AudioStreamService::class.java).apply {
                 action = AudioStreamService.ACTION_START
                 putExtra(AudioStreamService.EXTRA_IP, ip)
                 putExtra(AudioStreamService.EXTRA_PORT, port)
                 putExtra(AudioStreamService.EXTRA_COMPRESSED, compressed)
+                putExtra(AudioStreamService.EXTRA_AUTO_MUTE, autoMute)
                 putExtra(AudioStreamService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(AudioStreamService.EXTRA_RESULT_DATA, data)
             }
@@ -96,6 +100,7 @@ class MainActivity : AppCompatActivity() {
         etIpAddress = findViewById(R.id.etIpAddress)
         etPort = findViewById(R.id.etPort)
         swCompressed = findViewById(R.id.swCompressed)
+        swAutoMuteLocal = findViewById(R.id.swAutoMuteLocal)
         btnToggleStream = findViewById(R.id.btnToggleStream)
         llDiscoveredDevices = findViewById(R.id.llDiscoveredDevices)
         tvNoDevices = findViewById(R.id.tvNoDevices)
@@ -108,6 +113,7 @@ class MainActivity : AppCompatActivity() {
         etIpAddress.setText(prefs.getString("ipad_ip", ""))
         etPort.setText(prefs.getInt("ipad_port", 50005).toString())
         swCompressed.isChecked = prefs.getBoolean("compressed", true)
+        swAutoMuteLocal.isChecked = prefs.getBoolean("auto_mute", true)
 
         setupRemoteControls()
 
@@ -132,6 +138,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (StreamState.isStreaming && event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    startService(Intent(this, AudioStreamService::class.java).apply {
+                        action = AudioStreamService.ACTION_VOL_UP
+                    })
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    startService(Intent(this, AudioStreamService::class.java).apply {
+                        action = AudioStreamService.ACTION_VOL_DOWN
+                    })
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun setupRemoteControls() {
         btnRemoteMute.setOnClickListener {
             remoteMuted = !remoteMuted
@@ -146,6 +172,7 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 tvRemoteVol.text = "$progress%"
                 if (fromUser) {
+                    StreamState.updateRemoteVolume(progress)
                     val vol = progress / 100.0f
                     sendRemoteCommand("volume=$vol")
                 }
@@ -197,12 +224,17 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         startDiscovery()
-        StreamState.setListener { streaming, status ->
+        StreamState.setListener { streaming, status, remoteVol ->
             tvStatus.text = status
             tvStatus.setTextColor(if (streaming) Color.parseColor("#22C55E") else Color.WHITE)
             etIpAddress.isEnabled = !streaming
             etPort.isEnabled = !streaming
             swCompressed.isEnabled = !streaming
+            swAutoMuteLocal.isEnabled = !streaming
+            if (sbRemoteVolume.progress != remoteVol) {
+                sbRemoteVolume.progress = remoteVol
+                tvRemoteVol.text = "$remoteVol%"
+            }
 
             if (streaming) {
                 btnToggleStream.text = "Berhenti Stream"
@@ -314,11 +346,12 @@ class MainActivity : AppCompatActivity() {
         multicastLock = null
     }
 
-    private fun saveConfig(ip: String, port: Int, compressed: Boolean) {
+    private fun saveConfig(ip: String, port: Int, compressed: Boolean, autoMute: Boolean) {
         prefs.edit()
             .putString("ipad_ip", ip)
             .putInt("ipad_port", port)
             .putBoolean("compressed", compressed)
+            .putBoolean("auto_mute", autoMute)
             .apply()
     }
 

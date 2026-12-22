@@ -12,13 +12,17 @@ object StreamState {
     var statusText: String = "Siap mengirim audio"
         private set
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var listener: ((Boolean, String) -> Unit)? = null
+    @Volatile
+    var remoteVolumePercent: Int = 100
+        private set
 
-    fun setListener(cb: ((Boolean, String) -> Unit)?) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var listener: ((Boolean, String, Int) -> Unit)? = null
+
+    fun setListener(cb: ((Boolean, String, Int) -> Unit)?) {
         listener = cb
         cb?.let {
-            mainHandler.post { it(isStreaming, statusText) }
+            mainHandler.post { it(isStreaming, statusText, remoteVolumePercent) }
         }
     }
 
@@ -26,7 +30,14 @@ object StreamState {
         isStreaming = streaming
         statusText = status
         listener?.let { cb ->
-            mainHandler.post { cb(streaming, status) }
+            mainHandler.post { cb(streaming, status, remoteVolumePercent) }
+        }
+    }
+
+    fun updateRemoteVolume(percent: Int) {
+        remoteVolumePercent = percent.coerceIn(0, 100)
+        listener?.let { cb ->
+            mainHandler.post { cb(isStreaming, statusText, remoteVolumePercent) }
         }
     }
 }

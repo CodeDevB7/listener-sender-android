@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.projection.MediaProjection
@@ -21,31 +22,48 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.media.VolumeProviderCompat
+import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
 
 class AudioStreamService : Service() {
 
     companion object {
         const val ACTION_START = "com.local.listenersender.ACTION_START"
         const val ACTION_STOP = "com.local.listenersender.ACTION_STOP"
+        const val ACTION_VOL_UP = "com.local.listenersender.ACTION_VOL_UP"
+        const val ACTION_VOL_DOWN = "com.local.listenersender.ACTION_VOL_DOWN"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
         const val EXTRA_IP = "extra_ip"
         const val EXTRA_PORT = "extra_port"
         const val EXTRA_COMPRESSED = "extra_compressed"
+        const val EXTRA_AUTO_MUTE = "extra_auto_mute"
 
         private const val CHANNEL_ID = "listener_sender_channel"
         private const val NOTIF_ID = 1001
         private const val SAMPLE_RATE = 48000
         private const val CHUNK_BYTES = 4096
+        private const val CONTROL_PORT = 50006
     }
 
     private var mediaProjection: MediaProjection? = null
     private var audioRecord: AudioRecord? = null
     private var streamThread: Thread? = null
+    private var mediaSession: MediaSessionCompat? = null
+    private var volumeProvider: VolumeProviderCompat? = null
+
+    private var targetIp: String = ""
+    private var autoMuteEnabled: Boolean = true
+    private var savedLocalVolume: Int = -1
+    private var currentRemoteVolume: Int = 70
 
     @Volatile
     private var running = false
@@ -64,10 +82,19 @@ class AudioStreamService : Service() {
                 stopStreaming()
                 return START_NOT_STICKY
             }
+            ACTION_VOL_UP -> {
+                adjustRemoteVolume(+6)
+                return START_NOT_STICKY
+            }
+            ACTION_VOL_DOWN -> {
+                adjustRemoteVolume(-6)
+                return START_NOT_STICKY
+            }
             ACTION_START -> {
                 val ip = intent.getStringExtra(EXTRA_IP)?.trim().orEmpty()
                 val port = intent.getIntExtra(EXTRA_PORT, 50005)
                 val compressed = intent.getBooleanExtra(EXTRA_COMPRESSED, true)
+                autoMuteEnabled = intent.getBooleanExtra(EXTRA_AUTO_MUTE, true)
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
                 val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -82,11 +109,117 @@ class AudioStreamService : Service() {
                     return START_NOT_STICKY
                 }
 
+                targetIp = ip
                 startForegroundWithNotification("Menghubungkan ke $ip:$port...")
+                applyAutoMuteLocal()
+                setupRemoteMediaSession()
+                fetchInitialIpadVolume(ip)
                 startStreaming(ip, port, compressed, resultCode, resultData)
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun applyAutoMuteLocal() {
+        if (!autoMuteEnabled) return
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            savedLocalVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun restoreLocalVolume() {
+        if (savedLocalVolume >= 0) {
+            try {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, savedLocalVolume, 0)
+            } catch (_: Exception) {
+            }
+            savedLocalVolume = -1
+        }
+    }
+
+    private fun setupRemoteMediaSession() {
+        releaseRemoteMediaSession()
+        val provider = object : VolumeProviderCompat(VOLUME_CONTROL_ABSOLUTE, 100, currentRemoteVolume) {
+            override fun onSetVolumeTo(volume: Int) {
+                setRemoteVolume(volume)
+            }
+
+            override fun onAdjustVolume(direction: Int) {
+                if (direction > 0) adjustRemoteVolume(+6)
+                else if (direction < 0) adjustRemoteVolume(-6)
+            }
+        }
+        volumeProvider = provider
+
+        mediaSession = MediaSessionCompat(this, "ListenerSenderRemoteSession").apply {
+            setPlaybackToRemote(provider)
+            setPlaybackState(
+                PlaybackStateCompat.Builder()
+                    .setState(PlaybackStateCompat.STATE_PLAYING, 0, 1f)
+                    .setActions(PlaybackStateCompat.ACTION_STOP)
+                    .build()
+            )
+            isActive = true
+        }
+    }
+
+    private fun releaseRemoteMediaSession() {
+        try {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+        } catch (_: Exception) {
+        }
+        mediaSession = null
+        volumeProvider = null
+    }
+
+    private fun fetchInitialIpadVolume(ip: String) {
+        Thread {
+            try {
+                val url = URL("http://$ip:$CONTROL_PORT/status")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.connectTimeout = 1500
+                conn.readTimeout = 1500
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(body)
+                val volPercent = (json.optDouble("volume", 0.7) * 100.0).toInt().coerceIn(0, 100)
+                currentRemoteVolume = volPercent
+                volumeProvider?.currentVolume = volPercent
+                StreamState.updateRemoteVolume(volPercent)
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
+    private fun adjustRemoteVolume(deltaPercent: Int) {
+        setRemoteVolume(currentRemoteVolume + deltaPercent)
+    }
+
+    private fun setRemoteVolume(percent: Int) {
+        val clamped = percent.coerceIn(0, 100)
+        currentRemoteVolume = clamped
+        volumeProvider?.currentVolume = clamped
+        StreamState.updateRemoteVolume(clamped)
+        if (targetIp.isEmpty()) return
+
+        val volFloat = clamped / 100.0f
+        Thread {
+            try {
+                val url = URL("http://$targetIp:$CONTROL_PORT/set?volume=$volFloat")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.connectTimeout = 1200
+                conn.readTimeout = 1200
+                conn.requestMethod = "GET"
+                conn.responseCode
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     private fun startForegroundWithNotification(text: String) {
@@ -117,15 +250,22 @@ class AudioStreamService : Service() {
 
     private fun buildNotification(text: String): Notification {
         val openIntent = PendingIntent.getActivity(
-            this,
-            0,
+            this, 0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-
+        val volDownIntent = PendingIntent.getService(
+            this, 2,
+            Intent(this, AudioStreamService::class.java).apply { action = ACTION_VOL_DOWN },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val volUpIntent = PendingIntent.getService(
+            this, 3,
+            Intent(this, AudioStreamService::class.java).apply { action = ACTION_VOL_UP },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val stopIntent = PendingIntent.getService(
-            this,
-            1,
+            this, 1,
             Intent(this, AudioStreamService::class.java).apply { action = ACTION_STOP },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -136,7 +276,9 @@ class AudioStreamService : Service() {
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
             .setOngoing(true)
             .setContentIntent(openIntent)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Berhenti", stopIntent)
+            .addAction(android.R.drawable.ic_media_rew, "Vol -", volDownIntent)
+            .addAction(android.R.drawable.ic_media_ff, "Vol +", volUpIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent)
             .build()
     }
 
@@ -234,10 +376,7 @@ class AudioStreamService : Service() {
                         }
                     }
                 } finally {
-                    try {
-                        socket?.close()
-                    } catch (_: Exception) {
-                    }
+                    try { socket?.close() } catch (_: Exception) {}
                 }
             }
         }.apply {
@@ -260,6 +399,9 @@ class AudioStreamService : Service() {
             mediaProjection?.stop()
         } catch (_: Exception) {}
         mediaProjection = null
+
+        releaseRemoteMediaSession()
+        restoreLocalVolume()
 
         StreamState.update(false, "Siap mengirim audio")
         stopForeground(STOP_FOREGROUND_REMOVE)

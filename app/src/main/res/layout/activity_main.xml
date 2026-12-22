@@ -17,7 +17,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:letterSpacing="0.2"
-            android:text="LISTENER SENDER v2.0"
+            android:text="LISTENER SENDER v2.1"
             android:textColor="#94A3B8"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -163,6 +163,16 @@
                 android:layout_marginTop="14dp"
                 android:checked="true"
                 android:text="Mode Hemat Bandwidth (ADPCM 4:1)"
+                android:textColor="#E2E8F0"
+                android:textSize="14sp" />
+
+            <Switch
+                android:id="@+id/swAutoMuteLocal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:checked="true"
+                android:text="Auto Volume HP ke 0 (Tombol Vol -> iPad)"
                 android:textColor="#E2E8F0"
                 android:textSize="14sp" />
         </LinearLayout>
