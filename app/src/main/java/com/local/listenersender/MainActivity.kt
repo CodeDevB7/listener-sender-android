@@ -298,7 +298,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateMuteButtonUI() {
         btnRemoteMute.text = if (remoteMuted) AppStrings.t("btn_unmute") else AppStrings.t("btn_mute")
         btnRemoteMute.backgroundTintList = ColorStateList.valueOf(
-            Color.parseColor(if (remoteMuted) "#EF4444" else "#1E293B")
+            Color.parseColor(if (remoteMuted) "#B3261E" else "#282A31")
         )
     }
 
@@ -306,9 +306,9 @@ class MainActivity : AppCompatActivity() {
         for ((preset, btn) in eqButtons) {
             val selected = (preset == activePreset)
             btn.backgroundTintList = ColorStateList.valueOf(
-                Color.parseColor(if (selected) "#40D6FF" else "#1E293B")
+                Color.parseColor(if (selected) "#004A77" else "#282A31")
             )
-            btn.setTextColor(if (selected) Color.parseColor("#05080F") else Color.parseColor("#E2E8F0"))
+            btn.setTextColor(if (selected) Color.parseColor("#D3E3FD") else Color.parseColor("#C4C6D0"))
         }
     }
 
@@ -363,7 +363,7 @@ class MainActivity : AppCompatActivity() {
         startDiscovery()
         StreamState.setListener { streaming, status, remoteVol ->
             tvStatus.text = status
-            val dotColor = if (streaming) Color.parseColor("#38EB8F") else Color.parseColor("#40D6FF")
+            val dotColor = if (streaming) Color.parseColor("#6DD58C") else Color.parseColor("#A8C7FA")
             vStatusDot.backgroundTintList = ColorStateList.valueOf(dotColor)
 
             etIpAddress.isEnabled = !streaming
@@ -378,12 +378,12 @@ class MainActivity : AppCompatActivity() {
 
             if (streaming) {
                 btnToggleStream.text = AppStrings.t("btn_stop")
-                btnToggleStream.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EF4444"))
+                btnToggleStream.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#B3261E"))
                 btnToggleStream.setTextColor(Color.WHITE)
             } else {
                 btnToggleStream.text = AppStrings.t("btn_start")
-                btnToggleStream.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#40D6FF"))
-                btnToggleStream.setTextColor(Color.parseColor("#05080F"))
+                btnToggleStream.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#A8C7FA"))
+                btnToggleStream.setTextColor(Color.parseColor("#062E6F"))
             }
         }
     }
@@ -490,8 +490,8 @@ class MainActivity : AppCompatActivity() {
                 cornerRadius = (14 * dp).toInt()
                 insetTop = 0
                 insetBottom = 0
-                setTextColor(Color.parseColor("#F8FAFC"))
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1A2438"))
+                setTextColor(Color.parseColor("#E2E2E9"))
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor("#282A31"))
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     (42 * dp).toInt()

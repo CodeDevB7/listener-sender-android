@@ -3,85 +3,84 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_ambient_backdrop"
+    android:background="#111318"
     android:fillViewport="true"
     android:overScrollMode="never">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingHorizontal="18dp"
-        android:paddingTop="18dp"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="20dp"
         android:paddingBottom="28dp">
 
-        <!-- Floating Liquid Glass Status Pill + Language Button -->
+        <!-- Material 3 Top App Bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp">
 
-            <LinearLayout
+            <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:background="@drawable/bg_glass_pill"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="16dp"
-                android:paddingVertical="9dp">
-
-                <View
-                    android:id="@+id/vStatusDot"
-                    android:layout_width="9dp"
-                    android:layout_height="9dp"
-                    android:background="@drawable/bg_status_dot" />
-
-                <TextView
-                    android:id="@+id/tvStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="9dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="Siap mengirim audio"
-                    android:textColor="#F8FAFC"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:fontFamily="sans-serif-medium"
+                android:text="Listener Sender"
+                android:textColor="#E2E2E9"
+                android:textSize="22sp" />
 
             <TextView
                 android:id="@+id/tvLangBtn"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:background="@drawable/bg_glass_pill"
-                android:paddingHorizontal="13dp"
-                android:paddingVertical="9dp"
+                android:background="@drawable/bg_m3_chip"
+                android:fontFamily="sans-serif-medium"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
                 android:text="ID"
-                android:textColor="#40D6FF"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:textColor="#A8C7FA"
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <TextView
-            android:layout_width="wrap_content"
+        <!-- Material 3 Tonal Status Pill -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:letterSpacing="0.18"
-            android:text="LISTENER SENDER • v2.2"
-            android:textColor="#64748B"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_m3_chip"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp">
 
-        <!-- 1. Auto-Discovery Glass Card -->
+            <View
+                android:id="@+id/vStatusDot"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:background="@drawable/bg_status_dot" />
+
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="Siap mengirim audio"
+                android:textColor="#E2E2E9"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- 1. Auto-Discovery Card (Material 3 Surface Container) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:background="@drawable/bg_glass_card"
+            android:background="@drawable/bg_m3_card"
             android:orientation="vertical"
             android:padding="16dp">
 
@@ -92,27 +91,27 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/tvDiscHeader"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:letterSpacing="0.08"
-                    android:id="@+id/tvDiscHeader"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.06"
                     android:text="IPAD TERDETEKSI (BONJOUR)"
-                    android:textColor="#8FA3C4"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
+                    android:textColor="#A8C7FA"
+                    android:textSize="11sp" />
 
                 <TextView
                     android:id="@+id/tvRescan"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_glass_pill"
+                    android:background="@drawable/bg_m3_chip"
+                    android:fontFamily="sans-serif-medium"
                     android:paddingHorizontal="12dp"
-                    android:paddingVertical="5dp"
+                    android:paddingVertical="6dp"
                     android:text="Scan Ulang"
-                    android:textColor="#40D6FF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:textColor="#D3E3FD"
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -128,16 +127,16 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:text="Memindai iPad di Wi-Fi lokal..."
-                android:textColor="#64748B"
+                android:textColor="#8E9099"
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- 2. Target & Audio Options Glass Card -->
+        <!-- 2. Target & Audio Options Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:background="@drawable/bg_glass_card"
+            android:background="@drawable/bg_m3_card"
             android:orientation="vertical"
             android:padding="16dp">
 
@@ -153,26 +152,26 @@
                     android:orientation="vertical">
 
                     <TextView
+                        android:id="@+id/tvLabelIp"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:letterSpacing="0.08"
-                        android:id="@+id/tvLabelIp"
+                        android:fontFamily="sans-serif-medium"
+                        android:letterSpacing="0.06"
                         android:text="IP IPAD"
-                        android:textColor="#8FA3C4"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
+                        android:textColor="#C4C6D0"
+                        android:textSize="11sp" />
 
                     <EditText
                         android:id="@+id/etIpAddress"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
+                        android:layout_height="46dp"
                         android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_glass_input"
+                        android:background="@drawable/bg_m3_input"
                         android:hint="192.168.1.15"
                         android:inputType="textUri"
                         android:paddingHorizontal="14dp"
-                        android:textColor="#F8FAFC"
-                        android:textColorHint="#475569"
+                        android:textColor="#E2E2E9"
+                        android:textColorHint="#74777F"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -184,25 +183,25 @@
                     android:orientation="vertical">
 
                     <TextView
+                        android:id="@+id/tvLabelPort"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:letterSpacing="0.08"
-                        android:id="@+id/tvLabelPort"
+                        android:fontFamily="sans-serif-medium"
+                        android:letterSpacing="0.06"
                         android:text="PORT"
-                        android:textColor="#8FA3C4"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
+                        android:textColor="#C4C6D0"
+                        android:textSize="11sp" />
 
                     <EditText
                         android:id="@+id/etPort"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
+                        android:layout_height="46dp"
                         android:layout_marginTop="6dp"
-                        android:background="@drawable/bg_glass_input"
+                        android:background="@drawable/bg_m3_input"
                         android:inputType="number"
                         android:paddingHorizontal="12dp"
                         android:text="50005"
-                        android:textColor="#F8FAFC"
+                        android:textColor="#E2E2E9"
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -214,10 +213,10 @@
                 android:layout_marginTop="14dp"
                 android:checked="true"
                 android:text="Hemat Bandwidth (ADPCM 4:1 • ~384 kbps)"
-                android:textColor="#E2E8F0"
+                android:textColor="#E2E2E9"
                 android:textSize="13sp"
-                app:thumbTint="#FFFFFF"
-                app:trackTint="#283550" />
+                app:thumbTint="#D3E3FD"
+                app:trackTint="#44474F" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 android:id="@+id/swAutoMuteLocal"
@@ -226,44 +225,44 @@
                 android:layout_marginTop="6dp"
                 android:checked="true"
                 android:text="Auto Volume HP ke 0 (Tombol Vol → iPad)"
-                android:textColor="#E2E8F0"
+                android:textColor="#E2E2E9"
                 android:textSize="13sp"
-                app:thumbTint="#FFFFFF"
-                app:trackTint="#283550" />
+                app:thumbTint="#D3E3FD"
+                app:trackTint="#44474F" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToggleStream"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="16dp"
+                android:fontFamily="sans-serif-medium"
                 android:text="Mulai Stream ke iPad"
                 android:textAllCaps="false"
-                android:textColor="#05080F"
+                android:textColor="#062E6F"
                 android:textSize="15sp"
-                android:textStyle="bold"
-                app:backgroundTint="#40D6FF"
+                app:backgroundTint="#A8C7FA"
                 app:cornerRadius="26dp"
                 app:elevation="0dp" />
         </LinearLayout>
 
-        <!-- 3. Remote Control iPad Glass Card -->
+        <!-- 3. Remote Control iPad Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:background="@drawable/bg_glass_card"
+            android:background="@drawable/bg_m3_card"
             android:orientation="vertical"
             android:padding="16dp">
 
             <TextView
+                android:id="@+id/tvRemoteHeader"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.08"
-                android:id="@+id/tvRemoteHeader"
-                android:text="REMOTE IPAD (CONTROL CENTER VOLUME &amp; EQ)"
-                android:textColor="#8FA3C4"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.06"
+                android:text="REMOTE IPAD (VOLUME &amp; EQ)"
+                android:textColor="#A8C7FA"
+                android:textSize="11sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -280,13 +279,12 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:minWidth="68dp"
-                    android:paddingHorizontal="12dp"
+                    android:paddingHorizontal="14dp"
                     android:text="Mute"
                     android:textAllCaps="false"
-                    android:textColor="#F8FAFC"
+                    android:textColor="#E2E2E9"
                     android:textSize="12sp"
-                    android:textStyle="bold"
-                    app:backgroundTint="#1E293B"
+                    app:backgroundTint="#282A31"
                     app:cornerRadius="19dp" />
 
                 <SeekBar
@@ -297,18 +295,18 @@
                     android:layout_weight="1"
                     android:max="100"
                     android:progress="70"
-                    android:progressTint="#38EB8F"
-                    android:thumbTint="#FFFFFF" />
+                    android:progressTint="#A8C7FA"
+                    android:thumbTint="#D3E3FD" />
 
                 <TextView
                     android:id="@+id/tvRemoteVol"
                     android:layout_width="40dp"
                     android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
                     android:gravity="end"
                     android:text="70%"
-                    android:textColor="#CBD5E1"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textColor="#C4C6D0"
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <HorizontalScrollView
