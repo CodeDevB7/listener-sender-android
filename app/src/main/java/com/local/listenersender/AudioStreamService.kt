@@ -32,6 +32,8 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AudioStreamService : Service() {
 
@@ -59,6 +61,10 @@ class AudioStreamService : Service() {
     private var streamThread: Thread? = null
     private var mediaSession: MediaSessionCompat? = null
     private var volumeProvider: VolumeProviderCompat? = null
+    private val controlExecutor = Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var activeSocket: Socket? = null
 
     private var targetIp: String = ""
     private var autoMuteEnabled: Boolean = true
@@ -67,6 +73,7 @@ class AudioStreamService : Service() {
 
     @Volatile
     private var running = false
+    private val stopping = AtomicBoolean(false)
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -77,6 +84,7 @@ class AudioStreamService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        AppStrings.init(this)
         when (intent?.action) {
             ACTION_STOP -> {
                 stopStreaming()
@@ -104,11 +112,12 @@ class AudioStreamService : Service() {
                 }
 
                 if (ip.isEmpty() || resultCode != Activity.RESULT_OK || resultData == null) {
-                    StreamState.update(false, "Izin atau IP tidak valid")
+                    StreamState.update(false, AppStrings.t("err_invalid_ip"))
                     stopSelf()
                     return START_NOT_STICKY
                 }
 
+                stopping.set(false)
                 targetIp = ip
                 startForegroundWithNotification("Menghubungkan ke $ip:$port...")
                 applyAutoMuteLocal()
@@ -178,7 +187,7 @@ class AudioStreamService : Service() {
     }
 
     private fun fetchInitialIpadVolume(ip: String) {
-        Thread {
+        controlExecutor.execute {
             try {
                 val url = URL("http://$ip:$CONTROL_PORT/status")
                 val conn = url.openConnection() as HttpURLConnection
@@ -193,7 +202,7 @@ class AudioStreamService : Service() {
                 StreamState.updateRemoteVolume(volPercent)
             } catch (_: Exception) {
             }
-        }.start()
+        }
     }
 
     private fun adjustRemoteVolume(deltaPercent: Int) {
@@ -207,10 +216,11 @@ class AudioStreamService : Service() {
         StreamState.updateRemoteVolume(clamped)
         if (targetIp.isEmpty()) return
 
-        val volFloat = clamped / 100.0f
-        Thread {
+        val volFloat = String.format(java.util.Locale.US, "%.2f", clamped / 100.0f)
+        val ip = targetIp
+        controlExecutor.execute {
             try {
-                val url = URL("http://$targetIp:$CONTROL_PORT/set?volume=$volFloat")
+                val url = URL("http://$ip:$CONTROL_PORT/set?volume=$volFloat")
                 val conn = url.openConnection() as HttpURLConnection
                 conn.connectTimeout = 1200
                 conn.readTimeout = 1200
@@ -219,7 +229,7 @@ class AudioStreamService : Service() {
                 conn.disconnect()
             } catch (_: Exception) {
             }
-        }.start()
+        }
     }
 
     private fun startForegroundWithNotification(text: String) {
@@ -286,7 +296,7 @@ class AudioStreamService : Service() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            StreamState.update(false, "Izin audio belum diberikan")
+            StreamState.update(false, AppStrings.t("err_no_audio_perm"))
             stopSelf()
             return
         }
@@ -295,7 +305,7 @@ class AudioStreamService : Service() {
             getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val projection = projectionManager.getMediaProjection(resultCode, resultData)
         if (projection == null) {
-            StreamState.update(false, "Gagal memulai MediaProjection")
+            StreamState.update(false, AppStrings.t("err_projection"))
             stopSelf()
             return
         }
@@ -331,44 +341,60 @@ class AudioStreamService : Service() {
         audioRecord = recorder
         running = true
         val modeLabel = if (compressed) "ADPCM 4:1" else "PCM Lossless"
-        StreamState.update(true, "Menghubungkan ke $ip ($modeLabel)...")
+        StreamState.update(true, "${AppStrings.t("status_connecting")} ($modeLabel)")
 
         streamThread = Thread {
-            val buffer = ByteArray(CHUNK_BYTES)
+            val readBuf = ByteArray(CHUNK_BYTES)
+            val workBuf = ByteArray(CHUNK_BYTES + 4)
+            var remLen = 0
             val encoder = StereoIMAAdpcmEncoder()
             recorder.startRecording()
 
             while (running) {
                 var socket: Socket? = null
+                remLen = 0
                 try {
                     socket = Socket()
                     socket.tcpNoDelay = true
-                    socket.connect(InetSocketAddress(ip, port), 5000)
+                    socket.soTimeout = 5000
+                    activeSocket = socket
+                    socket.connect(InetSocketAddress(ip, port), 4500)
                     val out = socket.getOutputStream()
 
                     encoder.reset()
                     out.write(if (compressed) "ADP1".toByteArray() else "PCM1".toByteArray())
                     out.flush()
 
-                    StreamState.update(true, "Streaming ($modeLabel) ke $ip")
-                    updateNotification("Terhubung ke iPad ($ip)")
+                    StreamState.update(true, "${AppStrings.t("status_connected")} ($modeLabel)")
+                    updateNotification("${AppStrings.t("status_connected")} ($ip)")
 
                     while (running) {
-                        val bytesRead = recorder.read(buffer, 0, buffer.size)
-                        if (bytesRead >= 4) {
-                            val aligned = bytesRead - (bytesRead % 4)
+                        val bytesRead = recorder.read(readBuf, 0, readBuf.size)
+                        if (bytesRead <= 0) continue
+
+                        // Carry over partial 4-byte stereo frames so PCM alignment never shifts
+                        System.arraycopy(readBuf, 0, workBuf, remLen, bytesRead)
+                        val total = remLen + bytesRead
+                        val aligned = total - (total % 4)
+                        remLen = total - aligned
+
+                        if (aligned > 0) {
                             if (compressed) {
-                                val encoded = encoder.encode(buffer, aligned)
+                                val encoded = encoder.encode(workBuf, aligned)
                                 out.write(encoded)
                             } else {
-                                out.write(buffer, 0, aligned)
+                                out.write(workBuf, 0, aligned)
                             }
+                        }
+
+                        if (remLen > 0) {
+                            System.arraycopy(workBuf, aligned, workBuf, 0, remLen)
                         }
                     }
                 } catch (_: Exception) {
                     if (running) {
-                        StreamState.update(true, "Menyambung ulang ke $ip...")
-                        updateNotification("Menyambung ulang ke $ip...")
+                        StreamState.update(true, "${AppStrings.t("status_reconnecting")} ($ip)")
+                        updateNotification("${AppStrings.t("status_reconnecting")} ($ip)")
                         try {
                             Thread.sleep(2000)
                         } catch (_: InterruptedException) {
@@ -376,6 +402,7 @@ class AudioStreamService : Service() {
                         }
                     }
                 } finally {
+                    activeSocket = null
                     try { socket?.close() } catch (_: Exception) {}
                 }
             }
@@ -386,7 +413,13 @@ class AudioStreamService : Service() {
     }
 
     private fun stopStreaming() {
+        if (!stopping.compareAndSet(false, true)) return
         running = false
+
+        // Close active socket first to immediately unblock native socket I/O
+        try { activeSocket?.close() } catch (_: Exception) {}
+        activeSocket = null
+
         streamThread?.interrupt()
         streamThread = null
 
@@ -403,13 +436,14 @@ class AudioStreamService : Service() {
         releaseRemoteMediaSession()
         restoreLocalVolume()
 
-        StreamState.update(false, "Siap mengirim audio")
+        StreamState.update(false, AppStrings.t("status_ready"))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
-        if (running) stopStreaming()
+        stopStreaming()
+        controlExecutor.shutdownNow()
         super.onDestroy()
     }
 }

@@ -13,43 +13,65 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.switchmaterial.SwitchMaterial
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.ArrayDeque
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var vStatusDot: View
     private lateinit var tvStatus: TextView
+    private lateinit var tvLangBtn: TextView
+    private lateinit var tvDiscHeader: TextView
+    private lateinit var tvLabelIp: TextView
+    private lateinit var tvLabelPort: TextView
+    private lateinit var tvRemoteHeader: TextView
     private lateinit var etIpAddress: EditText
     private lateinit var etPort: EditText
-    private lateinit var swCompressed: Switch
-    private lateinit var swAutoMuteLocal: Switch
-    private lateinit var btnToggleStream: Button
+    private lateinit var swCompressed: SwitchMaterial
+    private lateinit var swAutoMuteLocal: SwitchMaterial
+    private lateinit var btnToggleStream: MaterialButton
     private lateinit var llDiscoveredDevices: LinearLayout
     private lateinit var tvNoDevices: TextView
     private lateinit var tvRescan: TextView
-    private lateinit var btnRemoteMute: Button
+    private lateinit var btnRemoteMute: MaterialButton
     private lateinit var sbRemoteVolume: SeekBar
     private lateinit var tvRemoteVol: TextView
     private lateinit var llEqPresets: LinearLayout
 
     private val prefs by lazy { getSharedPreferences("listener_sender_prefs", Context.MODE_PRIVATE) }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val remoteExecutor = Executors.newSingleThreadExecutor()
+    private var pendingVolRunnable: Runnable? = null
+
     private var nsdManager: NsdManager? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private val resolveQueue = ArrayDeque<NsdServiceInfo>()
+    private var isResolving = false
+
     private val discoveredMap = LinkedHashMap<String, Pair<String, Int>>()
+    private val eqButtons = LinkedHashMap<String, MaterialButton>()
+    private var activePreset = "Flat"
     private var remoteMuted = false
     private val eqPresets = listOf("Flat", "Bass Boost", "Vocal", "Warm", "Treble")
 
@@ -62,7 +84,7 @@ class MainActivity : AppCompatActivity() {
         if (audioGranted) {
             requestScreenCapture()
         } else {
-            Toast.makeText(this, "Izin audio dibutuhkan untuk menangkap suara HP.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, AppStrings.t("toast_need_perm"), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -88,7 +110,7 @@ class MainActivity : AppCompatActivity() {
             }
             ContextCompat.startForegroundService(this, serviceIntent)
         } else {
-            Toast.makeText(this, "Izin tangkap audio dibatalkan.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, AppStrings.t("toast_capture_cancel"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -96,7 +118,13 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        vStatusDot = findViewById(R.id.vStatusDot)
         tvStatus = findViewById(R.id.tvStatus)
+        tvLangBtn = findViewById(R.id.tvLangBtn)
+        tvDiscHeader = findViewById(R.id.tvDiscHeader)
+        tvLabelIp = findViewById(R.id.tvLabelIp)
+        tvLabelPort = findViewById(R.id.tvLabelPort)
+        tvRemoteHeader = findViewById(R.id.tvRemoteHeader)
         etIpAddress = findViewById(R.id.etIpAddress)
         etPort = findViewById(R.id.etPort)
         swCompressed = findViewById(R.id.swCompressed)
@@ -115,7 +143,17 @@ class MainActivity : AppCompatActivity() {
         swCompressed.isChecked = prefs.getBoolean("compressed", true)
         swAutoMuteLocal.isChecked = prefs.getBoolean("auto_mute", true)
 
+        val hasSavedLang = AppStrings.init(this)
+        if (!StreamState.isStreaming) {
+            StreamState.update(false, AppStrings.t("status_ready"))
+        }
         setupRemoteControls()
+        applyLanguage()
+
+        tvLangBtn.setOnClickListener { showLanguagePicker(cancelable = true) }
+        if (!hasSavedLang) {
+            showLanguagePicker(cancelable = false)
+        }
 
         tvRescan.setOnClickListener {
             restartDiscovery()
@@ -130,12 +168,57 @@ class MainActivity : AppCompatActivity() {
             } else {
                 val ip = etIpAddress.text.toString().trim()
                 if (ip.isEmpty()) {
-                    Toast.makeText(this, "Pilih iPad atau masukkan IP terlebih dahulu.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, AppStrings.t("toast_need_ip"), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 ensurePermissionsAndStart()
             }
         }
+
+        val savedIp = etIpAddress.text.toString().trim()
+        if (savedIp.isNotEmpty()) {
+            syncRemoteStatus(savedIp)
+        }
+    }
+
+    private fun showLanguagePicker(cancelable: Boolean) {
+        val checkedIdx = AppStrings.supportedCodes.indexOf(AppStrings.currentLang).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(AppStrings.t("choose_lang_title"))
+            .setCancelable(cancelable)
+            .setSingleChoiceItems(AppStrings.supportedLabels, checkedIdx) { dialog, which ->
+                val code = AppStrings.supportedCodes.getOrElse(which) { "en" }
+                AppStrings.setLanguage(this, code)
+                applyLanguage()
+                if (!StreamState.isStreaming) {
+                    StreamState.update(false, AppStrings.t("status_ready"))
+                }
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    private fun applyLanguage() {
+        tvLangBtn.text = AppStrings.currentLang.uppercase(Locale.US)
+        tvDiscHeader.text = AppStrings.t("disc_header")
+        tvRescan.text = AppStrings.t("btn_rescan")
+        tvNoDevices.text = AppStrings.t("no_devices")
+        tvLabelIp.text = AppStrings.t("label_ip")
+        tvLabelPort.text = AppStrings.t("label_port")
+        swCompressed.text = AppStrings.t("sw_adpcm")
+        swAutoMuteLocal.text = AppStrings.t("sw_automute")
+        tvRemoteHeader.text = AppStrings.t("remote_header")
+        updateMuteButtonUI()
+        btnToggleStream.text = if (StreamState.isStreaming) AppStrings.t("btn_stop") else AppStrings.t("btn_start")
+        if (!StreamState.isStreaming) {
+            tvStatus.text = AppStrings.t("status_ready")
+        }
+    }
+
+    override fun onDestroy() {
+        pendingVolRunnable?.let { mainHandler.removeCallbacks(it) }
+        remoteExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -161,10 +244,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupRemoteControls() {
         btnRemoteMute.setOnClickListener {
             remoteMuted = !remoteMuted
-            btnRemoteMute.text = if (remoteMuted) "Unmute" else "Mute"
-            btnRemoteMute.backgroundTintList = ColorStateList.valueOf(
-                Color.parseColor(if (remoteMuted) "#EF4444" else "#1E293B")
-            )
+            updateMuteButtonUI()
             sendRemoteCommand("muted=${if (remoteMuted) 1 else 0}")
         }
 
@@ -173,52 +253,109 @@ class MainActivity : AppCompatActivity() {
                 tvRemoteVol.text = "$progress%"
                 if (fromUser) {
                     StreamState.updateRemoteVolume(progress)
-                    val vol = progress / 100.0f
-                    sendRemoteCommand("volume=$vol")
+                    pendingVolRunnable?.let { mainHandler.removeCallbacks(it) }
+                    val volStr = String.format(Locale.US, "%.2f", progress / 100.0f)
+                    val task = Runnable { sendRemoteCommand("volume=$volStr") }
+                    pendingVolRunnable = task
+                    mainHandler.postDelayed(task, 60L)
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
+        val dp = resources.displayMetrics.density
         for (preset in eqPresets) {
-            val btn = Button(this).apply {
+            val btn = MaterialButton(this).apply {
                 text = preset
                 isAllCaps = false
                 textSize = 12f
-                setTextColor(Color.WHITE)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E293B"))
+                cornerRadius = (18 * dp).toInt()
+                insetTop = 0
+                insetBottom = 0
+                minimumWidth = 0
+                minWidth = 0
+                setPadding((14 * dp).toInt(), (6 * dp).toInt(), (14 * dp).toInt(), (6 * dp).toInt())
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    (36 * dp).toInt()
                 )
-                lp.marginEnd = 16
+                lp.marginEnd = (8 * dp).toInt()
                 layoutParams = lp
                 setOnClickListener {
+                    activePreset = preset
+                    updateEqButtonsUI()
                     val encoded = URLEncoder.encode(preset, "UTF-8")
                     sendRemoteCommand("preset=$encoded")
-                    Toast.makeText(this@MainActivity, "EQ iPad -> $preset", Toast.LENGTH_SHORT).show()
                 }
             }
+            eqButtons[preset] = btn
             llEqPresets.addView(btn)
+        }
+        updateEqButtonsUI()
+    }
+
+    private fun updateMuteButtonUI() {
+        btnRemoteMute.text = if (remoteMuted) AppStrings.t("btn_unmute") else AppStrings.t("btn_mute")
+        btnRemoteMute.backgroundTintList = ColorStateList.valueOf(
+            Color.parseColor(if (remoteMuted) "#EF4444" else "#1E293B")
+        )
+    }
+
+    private fun updateEqButtonsUI() {
+        for ((preset, btn) in eqButtons) {
+            val selected = (preset == activePreset)
+            btn.backgroundTintList = ColorStateList.valueOf(
+                Color.parseColor(if (selected) "#40D6FF" else "#1E293B")
+            )
+            btn.setTextColor(if (selected) Color.parseColor("#05080F") else Color.parseColor("#E2E8F0"))
+        }
+    }
+
+    private fun syncRemoteStatus(ip: String) {
+        remoteExecutor.execute {
+            try {
+                val url = URL("http://$ip:50006/status")
+                val conn = url.openConnection() as HttpURLConnection
+                conn.connectTimeout = 1200
+                conn.readTimeout = 1200
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(body)
+                val volPercent = (json.optDouble("volume", 0.7) * 100.0).toInt().coerceIn(0, 100)
+                val muted = json.optBoolean("muted", false)
+                val preset = json.optString("preset", "Flat")
+
+                runOnUiThread {
+                    sbRemoteVolume.progress = volPercent
+                    tvRemoteVol.text = "$volPercent%"
+                    remoteMuted = muted
+                    updateMuteButtonUI()
+                    if (eqButtons.containsKey(preset)) {
+                        activePreset = preset
+                        updateEqButtonsUI()
+                    }
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 
     private fun sendRemoteCommand(query: String) {
         val ip = etIpAddress.text.toString().trim()
         if (ip.isEmpty()) return
-        Thread {
+        remoteExecutor.execute {
             try {
                 val url = URL("http://$ip:50006/set?$query")
                 val conn = url.openConnection() as HttpURLConnection
-                conn.connectTimeout = 1500
-                conn.readTimeout = 1500
+                conn.connectTimeout = 1200
+                conn.readTimeout = 1200
                 conn.requestMethod = "GET"
                 conn.responseCode
                 conn.disconnect()
             } catch (_: Exception) {
             }
-        }.start()
+        }
     }
 
     override fun onStart() {
@@ -226,24 +363,27 @@ class MainActivity : AppCompatActivity() {
         startDiscovery()
         StreamState.setListener { streaming, status, remoteVol ->
             tvStatus.text = status
-            tvStatus.setTextColor(if (streaming) Color.parseColor("#22C55E") else Color.WHITE)
+            val dotColor = if (streaming) Color.parseColor("#38EB8F") else Color.parseColor("#40D6FF")
+            vStatusDot.backgroundTintList = ColorStateList.valueOf(dotColor)
+
             etIpAddress.isEnabled = !streaming
             etPort.isEnabled = !streaming
             swCompressed.isEnabled = !streaming
             swAutoMuteLocal.isEnabled = !streaming
+
             if (sbRemoteVolume.progress != remoteVol) {
                 sbRemoteVolume.progress = remoteVol
                 tvRemoteVol.text = "$remoteVol%"
             }
 
             if (streaming) {
-                btnToggleStream.text = "Berhenti Stream"
+                btnToggleStream.text = AppStrings.t("btn_stop")
                 btnToggleStream.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EF4444"))
                 btnToggleStream.setTextColor(Color.WHITE)
             } else {
-                btnToggleStream.text = "Mulai Stream ke iPad"
-                btnToggleStream.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#00D2FF"))
-                btnToggleStream.setTextColor(Color.BLACK)
+                btnToggleStream.text = AppStrings.t("btn_start")
+                btnToggleStream.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#40D6FF"))
+                btnToggleStream.setTextColor(Color.parseColor("#05080F"))
             }
         }
     }
@@ -273,7 +413,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onDiscoveryStarted(regType: String) {}
                 override fun onServiceFound(service: NsdServiceInfo) {
                     if (service.serviceType.contains("_listenerspeaker")) {
-                        resolveService(service)
+                        enqueueResolve(service)
                     }
                 }
                 override fun onServiceLost(service: NsdServiceInfo) {
@@ -292,21 +432,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Serialized NSD resolve queue prevents FAILURE_ALREADY_ACTIVE when multiple devices advertise simultaneously
+    private fun enqueueResolve(service: NsdServiceInfo) {
+        synchronized(resolveQueue) {
+            resolveQueue.addLast(service)
+            if (!isResolving) {
+                resolveNextLocked()
+            }
+        }
+    }
+
     @Suppress("DEPRECATION")
-    private fun resolveService(service: NsdServiceInfo) {
+    private fun resolveNextLocked() {
+        val next = resolveQueue.pollFirst()
+        if (next == null) {
+            isResolving = false
+            return
+        }
+        isResolving = true
         try {
-            nsdManager?.resolveService(service, object : NsdManager.ResolveListener {
-                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+            nsdManager?.resolveService(next, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    synchronized(resolveQueue) { resolveNextLocked() }
+                }
+
                 override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                    val host = serviceInfo.host?.hostAddress ?: return
+                    val host = serviceInfo.host?.hostAddress
                     val port = serviceInfo.port
-                    runOnUiThread {
-                        discoveredMap[serviceInfo.serviceName] = Pair(host, port)
-                        renderDiscoveredDevices()
+                    if (host != null) {
+                        runOnUiThread {
+                            discoveredMap[serviceInfo.serviceName] = Pair(host, port)
+                            renderDiscoveredDevices()
+                        }
                     }
+                    synchronized(resolveQueue) { resolveNextLocked() }
                 }
             })
         } catch (_: Exception) {
+            synchronized(resolveQueue) { resolveNextLocked() }
         }
     }
 
@@ -317,17 +480,30 @@ class MainActivity : AppCompatActivity() {
             return
         }
         tvNoDevices.visibility = View.GONE
+        val dp = resources.displayMetrics.density
         for ((name, addr) in discoveredMap) {
-            val btn = Button(this).apply {
-                text = "$name  (${addr.first}:${addr.second})"
+            val btn = MaterialButton(this).apply {
+                text = "$name   (${addr.first}:${addr.second})"
                 isAllCaps = false
-                setTextColor(Color.WHITE)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E293B"))
+                textSize = 13f
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                cornerRadius = (14 * dp).toInt()
+                insetTop = 0
+                insetBottom = 0
+                setTextColor(Color.parseColor("#F8FAFC"))
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1A2438"))
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (42 * dp).toInt()
+                )
+                lp.bottomMargin = (6 * dp).toInt()
+                layoutParams = lp
                 setOnClickListener {
                     if (!StreamState.isStreaming) {
                         etIpAddress.setText(addr.first)
                         etPort.setText(addr.second.toString())
-                        Toast.makeText(this@MainActivity, "Dipilih: $name", Toast.LENGTH_SHORT).show()
+                        syncRemoteStatus(addr.first)
+                        Toast.makeText(this@MainActivity, "${AppStrings.t("toast_selected")} $name", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -336,6 +512,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopDiscovery() {
+        synchronized(resolveQueue) {
+            resolveQueue.clear()
+            isResolving = false
+        }
         try {
             discoveryListener?.let { nsdManager?.stopServiceDiscovery(it) }
         } catch (_: Exception) {}
